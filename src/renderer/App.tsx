@@ -1,9 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { OrbPet } from './components/OrbPet';
-import { AssistantPanel } from './components/AssistantPanel';
-import { FullScreenAlertOverlay } from './components/FullScreenAlertOverlay';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 
-export const App: React.FC = () => {
+// Each window shows one of these, so it only loads the code for that one
+const OrbPet = lazy(() => import('./components/OrbPet').then((m) => ({ default: m.OrbPet })));
+const AssistantPanel = lazy(() => import('./components/AssistantPanel').then((m) => ({ default: m.AssistantPanel })));
+const FullScreenAlertOverlay = lazy(() =>
+  import('./components/FullScreenAlertOverlay').then((m) => ({ default: m.FullScreenAlertOverlay }))
+);
+
+export const App: React.FC = () => (
+  <Suspense fallback={null}>
+    <Routes />
+  </Suspense>
+);
+
+const Routes: React.FC = () => {
   const [route, setRoute] = useState<'pet' | 'assistant' | 'fullscreen-alert' | 'dev-preview'>('pet');
 
   useEffect(() => {

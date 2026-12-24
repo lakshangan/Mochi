@@ -5,8 +5,8 @@ import { PlatformAdapter } from '../platform/platform-adapter';
 
 export class AssistantWindow {
   private window: BrowserWindow | null = null;
-  private width = 490;
-  private height = 680;
+  private width = 580;
+  private height = 720;
 
   public createOrToggle(
     petPosition: PetPosition,
@@ -40,7 +40,7 @@ export class AssistantWindow {
       transparent: true,
       backgroundColor: '#00000000',
       resizable: true,
-      minWidth: 440,
+      minWidth: 540,
       minHeight: 560,
       alwaysOnTop: true,
       hasShadow: true,

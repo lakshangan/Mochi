@@ -88,6 +88,21 @@ export interface AiSettings {
   temperature?: number;
 }
 
+export interface VoiceSettings {
+  muted: boolean; // Mochi stays silent; replies are still shown as text
+  voiceURI?: string; // system voice; undefined picks the best installed one
+  rate: number; // 0.7 - 1.5
+  handsFree: boolean; // listen again after each spoken reply
+  speakReminders: boolean; // read reminders and finished timers aloud
+}
+
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+  muted: false,
+  rate: 1,
+  handsFree: false,
+  speakReminders: true,
+};
+
 export type SoundscapePreset = 'rain' | 'cafe' | 'forest' | 'binaural' | 'off';
 
 export interface PetGamificationState {
@@ -144,6 +159,7 @@ export interface AppSettings {
   breakReminders: BreakReminderSettings;
   pomodoro: PomodoroSettings;
   ai: AiSettings;
+  voice?: VoiceSettings;
   theme: 'neon-dark' | 'glass-midnight' | 'deep-space' | 'matcha-zen' | 'sunset-glow';
   customOrbMatrix?: number[][]; // 11x11 custom dot matrix face (RAM-efficient, purely offline)
   useCustomOrbMatrix?: boolean;
@@ -202,6 +218,7 @@ export type ChatActionType =
   | 'reset_timer'
   | 'set_water_reminder'
   | 'set_break_reminder'
+  | 'log_water'
   | 'create_task'
   | 'clear_completed_tasks'
   | 'add_note'

@@ -194,6 +194,18 @@ const mochiApi: ElectronMochiAPI = {
     return ipcRenderer.invoke(IPC_CHANNELS.OLLAMA_GET_MODELS, endpointUrl);
   },
 
+  // Voice
+  requestMicrophone: () => {
+    return ipcRenderer.invoke(IPC_CHANNELS.VOICE_REQUEST_MIC);
+  },
+  onTalkHotkey: (callback: () => void) => {
+    const handler = () => callback();
+    ipcRenderer.on(IPC_CHANNELS.VOICE_TALK, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.VOICE_TALK, handler);
+    };
+  },
+
   // System
   onSystemActivity: (callback: (activity: SystemActivityEvent) => void) => {
     const handler = (_event: any, activity: SystemActivityEvent) => callback(activity);

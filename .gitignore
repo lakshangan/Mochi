@@ -4,3 +4,4 @@ release/
 .DS_Store
 *.tmp
 mochi-companion-data.json
+src/renderer/public/voice/moonshine/

@@ -7,7 +7,8 @@ export interface GlowLavaOrbProps {
   isSpeaking?: boolean;
   isTyping?: boolean;
   typingBurst?: boolean;
-  gaze?: { x: number; y: number };
+  /** A ref rather than a value: the canvas loop reads it, so moving the cursor renders nothing. */
+  gazeRef: React.RefObject<{ x: number; y: number }>;
   timerProgress?: number;
   isTimerActive?: boolean;
   size?: number;
@@ -477,7 +478,7 @@ export const GlowLavaOrb: React.FC<GlowLavaOrbProps> = ({
   isSpeaking = false,
   isTyping = false,
   typingBurst = false,
-  gaze = { x: 0, y: 0 },
+  gazeRef,
   timerProgress = 0,
   isTimerActive = false,
   size = 115,
@@ -490,14 +491,12 @@ export const GlowLavaOrb: React.FC<GlowLavaOrbProps> = ({
   const stateRef = useRef(state);
   const isTypingRef = useRef(isTyping);
   const typingBurstRef = useRef(typingBurst);
-  const gazeRef = useRef(gaze);
   const sizeRef = useRef(size);
   const customMatrixRef = useRef(customMatrix);
 
   useEffect(() => { stateRef.current = state; }, [state]);
   useEffect(() => { isTypingRef.current = isTyping; }, [isTyping]);
   useEffect(() => { typingBurstRef.current = typingBurst; }, [typingBurst]);
-  useEffect(() => { gazeRef.current = gaze; }, [gaze]);
   useEffect(() => { sizeRef.current = size; }, [size]);
   useEffect(() => { customMatrixRef.current = customMatrix; }, [customMatrix]);
 
@@ -546,6 +545,13 @@ export const GlowLavaOrb: React.FC<GlowLavaOrbProps> = ({
     let emberTimer = 0;
 
     const render = (now: number) => {
+      // The face is mostly still, so 30 fps looks the same and halves the drawing. Fast
+      // moments (typing, thinking, changing expression) get the full frame rate.
+      const lively = transAlpha < 1 || isTypingRef.current || stateRef.current === 'typing' || stateRef.current === 'thinking';
+      if (!lively && now - lastTime < 30) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
 

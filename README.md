@@ -362,6 +362,13 @@ Runs the Vite renderer server and Electron main process concurrently:
 npm run dev
 ```
 
+### Talking to Mochi
+
+- Hover over Mochi and press the chat or microphone button, or press `Option/Alt + Shift + M` anywhere to talk. The first use asks for microphone permission.
+- Speech is recognised on this computer by Moonshine Tiny (MIT, about 32 MB). `npm run dev` and `npm run build` download it once; `npm run setup:voice` does it by hand.
+- Replies are spoken with the voices already installed on the system. Mute, voice, speed and hands-free are in Settings, and mute is also in the chat.
+- Reminders, timers, tasks, time and sums work out of the box. For open-ended questions, install [Ollama](https://ollama.com) and run `ollama pull llama3.2:1b`.
+
 ### Running Tests
 Executes the comprehensive automated test suite (58 tests) covering security, pill-to-orb state transitions, command parsing, activity monitoring, timers, persistence, and safe storage:
 ```bash

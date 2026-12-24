@@ -1,0 +1,295 @@
+/* On-screen chat: loose bubbles and one message field beside Mochi, with no panel around them.
+   The 300px width and the resting window height are what PetWindow.sizeFor() allows for. */
+.ob,
+.ob-tag {
+  --ob-surface: #ffffff;
+  --ob-bubble: #f0f0f1;
+  --ob-text: #1c1c1e;
+  --ob-soft: #6b6b70;
+  --ob-hover: rgba(0, 0, 0, 0.06);
+  --ob-edge: rgba(0, 0, 0, 0.08);
+  --ob-you: color-mix(in oklab, var(--cyan-glow) 26%, #ffffff);
+  --ob-wave: color-mix(in oklab, var(--cyan-glow) 75%, #000000);
+  font-family: var(--font-sans);
+  color: var(--ob-text);
+}
+@media (prefers-color-scheme: dark) {
+  .ob,
+  .ob-tag {
+    --ob-surface: #2a2a2c;
+    --ob-bubble: #353538;
+    --ob-text: #f4f4f5;
+    --ob-soft: #a8a8ae;
+    --ob-hover: rgba(255, 255, 255, 0.1);
+    --ob-edge: rgba(255, 255, 255, 0.1);
+    --ob-you: color-mix(in oklab, var(--cyan-glow) 42%, #1c1c1e);
+    --ob-wave: color-mix(in oklab, var(--cyan-glow) 80%, #ffffff);
+  }
+}
+
+.ob {
+  position: relative;
+  width: 300px;
+  max-height: calc(100vh - 22px);
+  margin: 0 -4px 4px 0;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 7px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  z-index: 200;
+}
+.ob button {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ob button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ob button:focus-visible {
+  outline: 2px solid var(--cyan-glow);
+  outline-offset: -1px;
+}
+
+/* Messages */
+.ob-thread {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.ob-bubble {
+  max-width: 260px;
+  padding: 7px 13px;
+  border-radius: 17px;
+  background: var(--ob-bubble);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  user-select: text;
+  animation: ob-pop 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.ob-you {
+  align-self: flex-end;
+  flex-shrink: 0;
+  background: var(--ob-you);
+  /* Two lines at most; the padding is drawn as a border so a third line cannot peek through */
+  padding: 0 13px;
+  border: solid var(--ob-you);
+  border-width: 7px 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.ob-reply {
+  position: relative;
+  align-self: flex-start;
+  min-height: 0;
+  display: flex;
+}
+.ob-reply .ob-bubble {
+  overflow-y: auto;
+  white-space: pre-wrap;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ob-soft) transparent;
+}
+.ob .ob-link {
+  display: block;
+  margin-top: 3px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ob-tools {
+  position: absolute;
+  left: 100%;
+  bottom: 0;
+  display: flex;
+  padding-left: 3px;
+  color: var(--ob-soft);
+  opacity: 0;
+  transition: opacity 0.12s;
+  pointer-events: auto;
+}
+.ob-reply:has(.ob-bubble:hover) .ob-tools,
+.ob-tools:hover,
+.ob-tools:focus-within {
+  opacity: 1;
+}
+.ob .ob-tools button {
+  width: 24px;
+  height: 24px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--ob-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+.ob .ob-tools button:hover {
+  color: var(--ob-text);
+}
+
+/* Message field */
+.ob-composer {
+  display: flex;
+  align-items: flex-end;
+  flex-shrink: 0;
+  padding: 5px;
+  border-radius: 20px;
+  background: var(--ob-surface);
+  box-shadow: 0 0 0 1px var(--ob-edge), 0 3px 10px rgba(0, 0, 0, 0.18);
+  pointer-events: auto;
+  transform-origin: right center;
+  animation: ob-pop 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.ob-composer textarea {
+  flex: 1;
+  min-width: 0;
+  field-sizing: content;
+  max-height: 67px;
+  padding: 5.5px 4px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  user-select: text;
+}
+.ob-composer textarea::placeholder {
+  color: var(--ob-soft);
+}
+.ob .ob-icon,
+.ob .ob-main {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+.ob .ob-icon {
+  color: var(--ob-soft);
+}
+.ob .ob-icon:hover {
+  background: var(--ob-hover);
+  color: var(--ob-text);
+}
+.ob .ob-icon[aria-pressed='true'],
+.ob .ob-icon[aria-expanded='true'] {
+  background: var(--ob-hover);
+  color: var(--ob-text);
+}
+.ob .ob-main {
+  margin-left: 3px;
+  background: var(--ob-you);
+}
+.ob .ob-main:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+.ob-wave {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 22px;
+  margin: 4px 10px;
+}
+.ob-wave i {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ob-wave);
+  transform: scaleY(0.12);
+}
+.ob[data-phase='transcribing'] .ob-wave {
+  opacity: 0.4;
+}
+
+/* Options */
+.ob-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+}
+.ob-menu {
+  position: absolute;
+  left: 0;
+  bottom: 47px;
+  width: 206px;
+  padding: 5px;
+  border-radius: 16px;
+  background: var(--ob-surface);
+  box-shadow: 0 0 0 1px var(--ob-edge), 0 4px 12px rgba(0, 0, 0, 0.22);
+  pointer-events: auto;
+  transform-origin: left bottom;
+  animation: ob-pop 0.14s ease-out;
+}
+.ob .ob-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 31px;
+  padding: 0 9px;
+  border-radius: 11px;
+  font-size: 13px;
+}
+.ob .ob-menu button:hover {
+  background: var(--ob-hover);
+}
+.ob-menu span {
+  flex: 1;
+  text-align: left;
+}
+.ob-menu svg {
+  color: var(--ob-soft);
+}
+
+/* Name tag */
+.ob-tag {
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  min-width: 74px;
+  padding: 3px 12px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 12px;
+  background: var(--ob-surface);
+  box-shadow: 0 0 0 1px var(--ob-edge), 0 2px 8px rgba(0, 0, 0, 0.2);
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 125;
+}
+.ob-tag strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.ob-tag span {
+  font-size: 10.5px;
+  color: var(--ob-soft);
+}
+
+@keyframes ob-pop {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob *,
+  .ob-composer {
+    animation: none;
+  }
+}

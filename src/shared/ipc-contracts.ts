@@ -69,6 +69,10 @@ export const IPC_CHANNELS = {
   AI_STREAM_END: 'ai:stream-end',
   OLLAMA_GET_MODELS: 'ai:ollama-get-models',
 
+  // Voice
+  VOICE_REQUEST_MIC: 'voice:request-mic',
+  VOICE_TALK: 'voice:talk',
+
   // Git Companion
   GIT_GET_STATUS: 'git:get-status',
   GIT_EVENT: 'git:event',
@@ -144,6 +148,10 @@ export interface ElectronMochiAPI {
   onAiStreamChunk?: (callback: (payload: { id: string; chunk: string }) => void) => () => void;
   onAiStreamEnd?: (callback: (payload: { id: string; fullText: string; model?: string; error?: string }) => void) => () => void;
   getOllamaModels?: (endpointUrl?: string) => Promise<{ available: boolean; models: string[]; error?: string }>;
+
+  // Voice
+  requestMicrophone?: () => Promise<boolean>;
+  onTalkHotkey?: (callback: () => void) => () => void;
 
   // System
   onSystemActivity: (callback: (activity: SystemActivityEvent) => void) => () => void;

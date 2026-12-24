@@ -1,4 +1,5 @@
 import { ParsedCommandResult } from './types';
+import { isQuestion, normalizeCommand } from './speech-text';
 
 /**
  * Extracts duration in seconds from strings like:
@@ -41,6 +42,113 @@ export function parseDurationToSeconds(input: string): number | null {
   }
 
   return matched && totalSeconds > 0 ? totalSeconds : null;
+}
+
+/** Seconds until the next time the clock shows e.g. "5pm" or "17:30". */
+function secondsUntilClock(input: string, now: Date): number | null {
+  const m = /^(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?$/i.exec(input.trim());
+  if (!m) return null;
+  let hour = parseInt(m[1], 10);
+  const minute = m[2] ? parseInt(m[2], 10) : 0;
+  const meridiem = m[3]?.[0].toLowerCase();
+  if (hour > 23 || minute > 59 || (meridiem && (hour < 1 || hour > 12))) return null;
+  if (meridiem) hour = (hour % 12) + (meridiem === 'p' ? 12 : 0);
+
+  const target = new Date(now);
+  target.setHours(hour, minute, 0, 0);
+  // "at 5" with no am/pm means the next 5 o'clock, whichever half of the day that is.
+  const step = !meridiem && hour >= 1 && hour <= 12 ? 12 : 24;
+  while (target <= now) target.setHours(target.getHours() + step);
+  return Math.round((target.getTime() - now.getTime()) / 1000);
+}
+
+/** "remind me to call mom in 10 minutes", "remind me at 5pm to stretch" */
+function parseCustomReminder(text: string, now: Date): ParsedCommandResult | null {
+  const body = /^remind me\s+(.+)$/i.exec(text)?.[1];
+  if (!body) return null;
+
+  const duration = '\\d+(?:\\.\\d+)?\\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\\b(?:\\s*(?:and\\s+)?\\d+\\s*(?:minutes?|mins?|m|seconds?|secs?|s)\\b)?';
+  const clock = '\\d{1,2}(?::\\d{2})?\\s*(?:[ap]\\.?m\\b\\.?)?';
+  const when = `(?:(in)\\s+(${duration})|(at)\\s+(${clock}))`;
+  const last = new RegExp(`^(?:to\\s+|about\\s+)?(.+?)\\s+${when}$`, 'i').exec(body);
+  const first = last ? null : new RegExp(`^${when}\\s+(?:to\\s+|about\\s+)?(.+)$`, 'i').exec(body);
+  const title = (last?.[1] ?? first?.[5])?.trim();
+  const inText = last?.[3] ?? first?.[2];
+  const atText = last?.[5] ?? first?.[4];
+
+  if (!title) {
+    // No time given: keep it as a task rather than guessing one.
+    const task = /^(?:to|about)\s+(.+)$/i.exec(body)?.[1];
+    if (!task || /\bevery\b/i.test(task)) return null;
+    return {
+      action: 'task_add',
+      payload: { title: task, priority: 'medium' },
+      feedback: `I've added "${task}" to your tasks. Tell me a time if you want a nudge.`,
+      confidence: 0.9,
+    };
+  }
+
+  const seconds = inText ? parseDurationToSeconds(inText) : secondsUntilClock(atText!, now);
+  if (!seconds) return null;
+  return {
+    action: 'timer_start',
+    payload: { seconds, label: title.slice(0, 80) },
+    feedback: inText
+      ? `Okay, I'll remind you to ${title} in ${inText.trim()}.`
+      : `Okay, I'll remind you to ${title} at ${atText!.trim()}.`,
+    confidence: 0.95,
+  };
+}
+
+const HAS_DURATION = /\d\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/i;
+
+/**
+ * Entry point for chat and voice. Cleans up the phrasing, then keeps only matches that are
+ * clearly commands: the parser below matches loose keywords ("work", "fire", any number),
+ * which would otherwise swallow ordinary conversation.
+ */
+export function resolveCommand(rawInput: string, now = new Date()): ParsedCommandResult {
+  const text = normalizeCommand(rawInput);
+  const words = text.split(/\s+/).length;
+  const unknown: ParsedCommandResult = { action: 'unknown', feedback: '', confidence: 0 };
+
+  if (/\bwhat can you do\b/i.test(text)) return parseLocalCommand('help');
+  if (isQuestion(rawInput) || isQuestion(text)) return unknown;
+
+  // Explicit tasks and notes first: their text can contain any other keyword ("water the plants").
+  const item = /^(?:add |new |create |quick )?(task|todo|note)\b[\s:]+(?:to |that )?(.+)$/i.exec(text);
+  if (item) {
+    const title = item[2].trim();
+    return item[1].toLowerCase() === 'note'
+      ? {
+          action: 'note_add',
+          payload: { title: title.length > 30 ? `${title.slice(0, 30)}...` : title, content: title },
+          feedback: 'Saved that as a note.',
+          confidence: 0.95,
+        }
+      : { action: 'task_add', payload: { title, priority: 'medium' }, feedback: `Added "${title}" to your tasks.`, confidence: 0.95 };
+  }
+
+  if (!/\b(?:water|hydrate|drink|break)\b/i.test(text)) {
+    const reminder = parseCustomReminder(text, now);
+    if (reminder) return reminder;
+  }
+
+  const parsed = parseLocalCommand(text);
+  switch (parsed.action) {
+    case 'help':
+      return words <= 2 ? parsed : unknown;
+    case 'pet_state':
+      return words <= 4 ? parsed : unknown;
+    case 'water_reminder_set':
+      return /\b(?:remind|reminders?|every|hydration)\b/i.test(text) || HAS_DURATION.test(text) ? parsed : unknown;
+    case 'timer_start':
+      // Without the word "timer" this is the parser's "any number at all" fallback.
+      if (/\b(?:timer|countdown)\b/i.test(text)) return parsed;
+      return HAS_DURATION.test(text) && (words <= 3 || /^(?:set|start|begin|focus|time)\b/i.test(text)) ? parsed : unknown;
+    default:
+      return parsed;
+  }
 }
 
 /**

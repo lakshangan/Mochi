@@ -8,54 +8,22 @@ import {
   Power,
   Timer as TimerIcon,
   Sparkles,
-  Droplet,
-  Coffee,
-  Cookie,
-  Heart,
-  Eye,
   EyeOff,
   Maximize2,
+  Mic,
   Minimize2,
-  Music,
-  Flame,
-  GitBranch,
   MessageSquare,
-  Send,
-  X,
-  ThumbsUp,
-  ThumbsDown,
-  Copy,
-  Check,
-  MoreHorizontal,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
-import { ParticlesOrb } from '@/registry/orbe/particles-orb/particles-orb';
 import { GlowLavaOrb } from './GlowLavaOrb';
-import { MatrixOrb, MatrixOrbState } from './MatrixOrb';
+import { OrbChat, OrbNameTag } from './OrbChat';
+import { useCompanion } from '../hooks/useCompanion';
+import { OPEN_CHAT_KEY } from '../services/chat-store';
+import { describeDuration } from '../../shared/companion-facts';
 import { IslandFluidOrb } from './IslandFluidOrb';
 import { ConfettiEffect } from './ConfettiEffect';
 import { EyeReliefGuide } from './EyeReliefGuide';
-import { SoundscapeService } from '../services/soundscape-service';
-import { AiCompanionService } from '../services/ai-service';
-import type { OrbState } from '@/registry/lib/orb-state';
-
-const mapPetStateToOrbState = (petState: PetAnimationState): OrbState => {
-  switch (petState) {
-    case 'listening':
-      return 'listening';
-    case 'coding':
-    case 'thinking':
-    case 'focused':
-      return 'thinking';
-    case 'happy':
-    case 'celebrating':
-    case 'reminding':
-      return 'speaking';
-    case 'sleeping':
-      return 'disabled';
-    default:
-      return 'idle';
-  }
-};
 
 export const OrbPet: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -64,7 +32,6 @@ export const OrbPet: React.FC = () => {
   const behaviorEngineRef = useRef<BehaviorEngine | null>(null);
   const moveControllerRef = useRef<MovementController | null>(null);
 
-  const [orbMode, setOrbMode] = useState<'glow-lava' | 'particles'>('glow-lava');
   const [petSize, setPetSize] = useState<number>(115);
   const [currentState, setCurrentState] = useState<PetAnimationState>('idle');
   const [userName, setUserName] = useState<string>('');
@@ -81,7 +48,12 @@ export const OrbPet: React.FC = () => {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const [typingBurst, setTypingBurst] = useState(false);
-  const [gaze, setGaze] = useState({ x: 0, y: 0 });
+  // Updated up to 16 times a second, so it bypasses React and is written straight to the DOM
+  const gazeRef = useRef({ x: 0, y: 0 });
+  const updateGaze = (next: { x: number; y: number }) => {
+    gazeRef.current = next;
+    containerRef.current?.style.setProperty('translate', `${next.x * 6}px ${next.y * 6}px`);
+  };
   const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(null);
   const [greeting, setGreeting] = useState<{ title: string; subtitle: string }>({
     title: 'Ready to build ✨',
@@ -105,102 +77,65 @@ export const OrbPet: React.FC = () => {
   const [isExiting, setIsExiting] = useState(false);
   const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null);
 
-  // Direct Floating Orb Chat with Local Ollama AI & Matrix Wave Animations
-  interface ChatMessage {
-    id: string;
-    sender: 'user' | 'mochi';
-    text: string;
-    time: string;
-    feedback?: 'like' | 'dislike' | null;
-  }
-
-  const DEFAULT_SUGGESTIONS = [
-    { id: 'focus', icon: '🚀', text: 'Start a 25m focus sprint?' },
-    { id: 'water', icon: '💧', text: 'Remind me to drink water' },
-    { id: 'breathe', icon: '🧘', text: 'Start 4-4-4-4 box breathing' },
-    { id: 'code', icon: '💻', text: 'Help me brainstorm & review code' },
-  ];
-
+  // Chat and voice
   const [showQuickChat, setShowQuickChat] = useState(false);
-  const [quickChatInput, setQuickChatInput] = useState('');
-  const [isChatThinking, setIsChatThinking] = useState(false);
-  const [quickChatHistory, setQuickChatHistory] = useState<ChatMessage[]>([]);
-  const [selectedChipId, setSelectedChipId] = useState<string | null>(null);
-  const [showMenuDropdown, setShowMenuDropdown] = useState(false);
-  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
-  const [ollamaModel, setOllamaModel] = useState<string>('llama3.2');
-  const [ollamaOnline, setOllamaOnline] = useState<boolean>(false);
-  const [matrixState, setMatrixState] = useState<MatrixOrbState>('idle');
-  const [typingLevel, setTypingLevel] = useState<number>(0.2);
-  const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
-  const activeStreamIdRef = useRef<string | null>(null);
-  const quickChatInputRef = useRef<HTMLInputElement>(null);
-  const chatFeedRef = useRef<HTMLDivElement>(null);
-  const typingDecayRef = useRef<number | null>(null);
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = showQuickChat;
+  const companion = useCompanion(showQuickChat);
+  const companionRef = useRef(companion);
+  companionRef.current = companion;
 
-  // Check Ollama service on startup
+  // The window grows to fit the chat card and shrinks back afterwards
   useEffect(() => {
-    if (window.mochiApi?.getOllamaModels) {
-      window.mochiApi.getOllamaModels().then((res) => {
-        if (res.available && res.models && res.models.length > 0) {
-          setOllamaOnline(true);
-          setOllamaModel(res.models[0]);
-        }
-      }).catch(() => {});
-    }
-  }, []);
-
-  // Synchronize window size when pulling up or closing chat mode
-  useEffect(() => {
-    if (window.mochiApi?.setPetChatExpanded) {
-      window.mochiApi.setPetChatExpanded(showQuickChat);
-    }
-    if (showQuickChat) {
-      setMatrixState('listening');
-      setTypingLevel(0.35);
-      setTimeout(() => quickChatInputRef.current?.focus(), 120);
-    } else {
-      setMatrixState('idle');
-      setTypingLevel(0.2);
-      setShowMenuDropdown(false);
-    }
+    window.mochiApi?.setPetChatExpanded?.(showQuickChat);
   }, [showQuickChat]);
 
-  // Auto-scroll chat feed to bottom on new messages
+  // Mochi comes out of the pill to chat, and tucks back in afterwards
+  const returnToPillRef = useRef(false);
   useEffect(() => {
-    if (chatFeedRef.current) {
-      chatFeedRef.current.scrollTop = chatFeedRef.current.scrollHeight;
-    }
-  }, [quickChatHistory, isChatThinking]);
+    if (showQuickChat || !returnToPillRef.current) return;
+    returnToPillRef.current = false;
+    setIsDynamicIsland(true);
+  }, [showQuickChat]);
 
-  // Close chat on Escape
+  const openChat = (talk = false) => {
+    if (isDynamicIsland) returnToPillRef.current = true;
+    setIsDynamicIsland(false);
+    setShowQuickChat(true);
+    // Let the chat become active first; closing it is what shuts the microphone
+    if (talk) setTimeout(() => companionRef.current.listen(), 60);
+  };
+  /** Hands the conversation over to the assistant window, on its chat tab. */
+  const openFullChat = async () => {
+    setShowQuickChat(false);
+    localStorage.setItem(OPEN_CHAT_KEY, String(Date.now()));
+    // toggleAssistant reports false when it just hid a window that was already open
+    if ((await window.mochiApi?.toggleAssistant()) === false) await window.mochiApi?.toggleAssistant();
+  };
+  const openChatRef = useRef(openChat);
+  openChatRef.current = openChat;
+
+  // Option/Alt + Shift + M from any app: start talking, or finish the current sentence
+  useEffect(
+    () =>
+      window.mochiApi?.onTalkHotkey?.(() => {
+        if (companionRef.current.phase === 'listening') companionRef.current.finishListening();
+        else openChatRef.current(true);
+      }),
+    []
+  );
+
+  // Escape first stops talking or listening, then closes the chat
   useEffect(() => {
+    if (!showQuickChat) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && showQuickChat) {
-        setShowQuickChat(false);
-      }
+      if (e.key !== 'Escape') return;
+      if (companionRef.current.phase !== 'idle') companionRef.current.stop();
+      else setShowQuickChat(false);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showQuickChat]);
-
-  // Handle typing to trigger real-time reactive wave bursts across the Matrix Orb dots
-  const handleQuickChatInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setQuickChatInput(e.target.value);
-    setTypingLevel(0.85); // Energize wave amplitude
-    if (typingDecayRef.current) cancelAnimationFrame(typingDecayRef.current);
-    const start = performance.now();
-    const decay = (now: number) => {
-      const elapsed = now - start;
-      if (elapsed < 600) {
-        setTypingLevel(0.85 - (elapsed / 600) * 0.55);
-        typingDecayRef.current = requestAnimationFrame(decay);
-      } else {
-        setTypingLevel(0.3);
-      }
-    };
-    typingDecayRef.current = requestAnimationFrame(decay);
-  };
 
   // Apple-style entrance animation and chime on startup
   useEffect(() => {
@@ -210,204 +145,6 @@ export const OrbPet: React.FC = () => {
     }, 650);
     return () => clearTimeout(enterTimer);
   }, []);
-
-  // High-Speed Streaming Listener (Sub-200ms Token Delivery & Dynamic Wave Ripple)
-  useEffect(() => {
-    if (!window.mochiApi?.onAiStreamChunk || !window.mochiApi?.onAiStreamEnd) return;
-
-    const unsubChunk = window.mochiApi.onAiStreamChunk(({ id, chunk }) => {
-      if (activeStreamIdRef.current !== id) return;
-
-      setIsChatThinking(false);
-      setStreamingMsgId(id);
-      setMatrixState('listening');
-      setTypingLevel(0.85); // Energize Matrix Orb acoustic wave with streaming tokens
-      setIsSpeaking(true);
-
-      setQuickChatHistory((prev) => {
-        const idx = prev.findIndex((m) => m.id === id);
-        if (idx !== -1) {
-          const updated = [...prev];
-          updated[idx] = { ...updated[idx], text: updated[idx].text + chunk };
-          return updated;
-        } else {
-          return [
-            ...prev,
-            {
-              id,
-              sender: 'mochi',
-              text: chunk,
-              time: 'Just now',
-            },
-          ];
-        }
-      });
-    });
-
-    const unsubEnd = window.mochiApi.onAiStreamEnd(({ id, model, error }) => {
-      if (activeStreamIdRef.current !== id) return;
-      activeStreamIdRef.current = null;
-      setStreamingMsgId(null);
-      setIsChatThinking(false);
-      setMatrixState('listening');
-
-      if (model) {
-        setOllamaModel(model);
-        setOllamaOnline(true);
-      }
-
-      if (error) {
-        setQuickChatHistory((prev) => {
-          const idx = prev.findIndex((m) => m.id === id);
-          if (idx !== -1 && prev[idx].text.trim()) {
-            return prev;
-          }
-          const notice = "I had a momentary connection hiccup with Ollama. Make sure 'ollama serve' is running and try again! ✨";
-          if (idx !== -1) {
-            const updated = [...prev];
-            updated[idx] = { ...updated[idx], text: notice };
-            return updated;
-          }
-          return [
-            ...prev,
-            {
-              id,
-              sender: 'mochi',
-              text: notice,
-              time: 'Just now',
-            },
-          ];
-        });
-      }
-
-      SoundEffects.chirp(0.35);
-      setTimeout(() => {
-        setIsSpeaking(false);
-        setTypingLevel(0.25);
-      }, 3000);
-    });
-
-    return () => {
-      unsubChunk();
-      unsubEnd();
-    };
-  }, []);
-
-  const handleSendPrompt = async (promptToSend: string, chipId?: string) => {
-    const prompt = promptToSend.trim();
-    if (!prompt || isChatThinking || activeStreamIdRef.current) return;
-
-    if (chipId) {
-      setSelectedChipId(chipId);
-    }
-
-    const userMessage: ChatMessage = {
-      id: `user-${Date.now()}`,
-      sender: 'user',
-      text: prompt,
-      time: 'Just now',
-    };
-    const newHistory = [...quickChatHistory, userMessage];
-    setQuickChatHistory(newHistory);
-    setQuickChatInput('');
-    setIsChatThinking(true);
-
-    // Switch Matrix Orb into fluid 3-body orbital heat wave thinking animation
-    setMatrixState('thinking');
-    SoundEffects.tap(0.2);
-
-    const historyForIpc = newHistory.map(m => ({ sender: m.sender, text: m.text }));
-    const requestId = `mochi-${Date.now()}`;
-    activeStreamIdRef.current = requestId;
-
-    // Add placeholder message ready for streaming
-    setQuickChatHistory((prev) => [
-      ...prev,
-      {
-        id: requestId,
-        sender: 'mochi',
-        text: '',
-        time: 'Just now',
-      },
-    ]);
-
-    // Attempt high-speed streaming first (sub-200ms TTFT)
-    if (window.mochiApi?.queryAiStream) {
-      try {
-        const streamResult = await window.mochiApi.queryAiStream(requestId, prompt, historyForIpc);
-        if (streamResult?.started) {
-          return; // The streaming event listener will populate tokens in real-time
-        }
-      } catch {
-        // Stream initiation failed, fallback to queryAi below
-      }
-    }
-
-    // Fallback: Synchronous queryAi
-    try {
-      let replyText = '';
-      if (window.mochiApi?.queryAi) {
-        const aiResult = await window.mochiApi.queryAi(prompt, historyForIpc);
-        if (aiResult?.text) {
-          replyText = aiResult.text;
-          if (aiResult.model) setOllamaModel(aiResult.model);
-          setOllamaOnline(true);
-        } else if (aiResult?.error) {
-          const fallback = await AiCompanionService.generateResponse(prompt, historyForIpc as any, { provider: 'offline-local' });
-          replyText = `${fallback.text}
-
-*(Local Ollama notice: ${aiResult.error})*`;
-        }
-      } else {
-        const fallback = await AiCompanionService.generateResponse(prompt, historyForIpc as any, { provider: 'offline-local' });
-        replyText = fallback.text;
-      }
-
-      activeStreamIdRef.current = null;
-      setIsChatThinking(false);
-      setMatrixState('listening');
-      setTypingLevel(0.75);
-      setIsSpeaking(true);
-      SoundEffects.chirp(0.35);
-
-      setQuickChatHistory((prev) =>
-        prev.map((msg) => (msg.id === requestId ? { ...msg, text: replyText } : msg))
-      );
-
-      setTimeout(() => {
-        setIsSpeaking(false);
-        setTypingLevel(0.25);
-      }, 4500);
-    } catch {
-      activeStreamIdRef.current = null;
-      setIsChatThinking(false);
-      setMatrixState('listening');
-      setQuickChatHistory((prev) =>
-        prev.map((msg) =>
-          msg.id === requestId
-            ? {
-                ...msg,
-                text: "I had a momentary connection hiccup with Ollama. Make sure 'ollama serve' is active and try again! ✨",
-              }
-            : msg
-        )
-      );
-    }
-  };
-
-  const handleFeedback = (id: string, type: 'like' | 'dislike') => {
-    setQuickChatHistory(prev =>
-      prev.map(msg => msg.id === id ? { ...msg, feedback: msg.feedback === type ? null : type } : msg)
-    );
-    SoundEffects.tap(0.15);
-  };
-
-  const handleCopyMessage = (id: string, text: string) => {
-    navigator.clipboard?.writeText(text);
-    setCopiedMsgId(id);
-    SoundEffects.tap(0.15);
-    setTimeout(() => setCopiedMsgId(null), 1800);
-  };
 
   const formatTime = (totalSec: number) => {
     const mins = Math.floor(totalSec / 60);
@@ -536,6 +273,11 @@ export const OrbPet: React.FC = () => {
   };
 
   const handlePetAction = () => {
+    // While chatting, tapping Mochi puts the chat away. The ref is needed: drag listeners keep old closures.
+    if (chatOpenRef.current) {
+      setShowQuickChat(false);
+      return;
+    }
     tapCountRef.current += 1;
 
     if (tapTimerRef.current) {
@@ -616,7 +358,7 @@ export const OrbPet: React.FC = () => {
     if (window.mochiApi) {
       if (window.mochiApi.onGazeUpdate) {
         unsubGaze = window.mochiApi.onGazeUpdate((newGaze) => {
-          setGaze(newGaze);
+          updateGaze(newGaze);
         });
       }
 
@@ -762,13 +504,34 @@ export const OrbPet: React.FC = () => {
         setActiveTimer(timer);
       });
 
-      unsubTimerComp = window.mochiApi.onTimerCompleted(() => {
+      const showMessage = (title: string, subtitle: string) => {
+        setReactionMessage({ title, subtitle });
+        if (reactionTimeout) clearTimeout(reactionTimeout);
+        reactionTimeout = setTimeout(() => setReactionMessage(null), 10000);
+      };
+
+      unsubTimerComp = window.mochiApi.onTimerCompleted((timer) => {
         setActiveTimer(null);
         behavior.handleTimerComplete();
+        const { label, mode, pomodoroPhase, totalDurationSeconds } = timer;
+        const generic = !label || /^(countdown|timer|quick timer)$/i.test(label);
+        const text =
+          mode === 'pomodoro'
+            ? pomodoroPhase === 'focus'
+              ? 'Focus session done. Nice work! Time for a break.'
+              : "Break's over. Ready when you are."
+            : generic
+              ? `Your ${describeDuration(totalDurationSeconds)} timer is done.`
+              : `Time's up: ${label}`;
+        showMessage("Time's up", text);
+        companionRef.current.announce(text);
       });
 
-      unsubReminder = window.mochiApi.onReminderTriggered(() => {
+      unsubReminder = window.mochiApi.onReminderTriggered((event) => {
         behavior.handleReminderTriggered();
+        const text = event.type === 'water' ? 'Time for some water.' : 'Time for a break. Rest your eyes and stretch.';
+        showMessage(event.title, text);
+        companionRef.current.announce(text);
       });
 
       // Load initial petSize, userName, and customOrbMatrix from saved settings
@@ -895,7 +658,7 @@ export const OrbPet: React.FC = () => {
         setTimeout(() => setSquashScale({ x: 1, y: 1 }), 220);
       },
       onGazeMove: (nx, ny) => {
-        setGaze({ x: nx, y: ny });
+        updateGaze({ x: nx, y: ny });
       },
       onClick: () => {
         handlePetAction();
@@ -910,7 +673,7 @@ export const OrbPet: React.FC = () => {
         moveControllerRef.current = null;
       }
     };
-  }, [isDynamicIsland, orbMode]);
+  }, [isDynamicIsland]);
 
   const isTimerRunning = activeTimer && activeTimer.status === 'running';
   const timerProgress =
@@ -932,212 +695,12 @@ export const OrbPet: React.FC = () => {
       <ConfettiEffect active={showConfetti} onComplete={() => setShowConfetti(false)} />
       <EyeReliefGuide isOpen={showEyeRelief} onClose={() => setShowEyeRelief(false)} />
 
-      {/* Modern High-End AI Chat Card (Pixel-perfect to reference design) */}
       {showQuickChat && (
-        <div
-          className="mochi-modern-chat-card"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (showMenuDropdown) setShowMenuDropdown(false);
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          {/* Card Header */}
-          <div className="modern-chat-header">
-            <div className="modern-header-profile">
-              <div className="modern-avatar-badge">
-                <span className="modern-avatar-emoji">🤖</span>
-              </div>
-              <div className="modern-title-col">
-                <div className="modern-title-row">
-                  <span className="modern-agent-title">Mochi AI Companion</span>
-                  <span className="modern-agent-verified">✓</span>
-                </div>
-                <div className="modern-subtitle-row">
-                  <span className={`modern-status-dot ${ollamaOnline ? 'active' : 'offline'}`} />
-                  <span className="modern-engine-label">
-                    {ollamaOnline ? `Local Ollama • ${ollamaModel || 'llama3.2'}` : 'Offline Engine • Heuristic'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="modern-header-actions">
-              <button
-                className="modern-header-icon-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowMenuDropdown((prev) => !prev);
-                }}
-                title="More options"
-              >
-                <MoreHorizontal size={15} />
-              </button>
-              <button
-                className="modern-header-icon-btn"
-                onClick={() => setShowQuickChat(false)}
-                title="Close chat (Esc)"
-              >
-                <X size={15} />
-              </button>
-
-              {/* Options Dropdown */}
-              {showMenuDropdown && (
-                <div className="modern-options-dropdown" onClick={(e) => e.stopPropagation()}>
-                  <div className="dropdown-section-title">⚡ Speed & Performance</div>
-                  <div className="dropdown-info-text">
-                    Streaming enabled. Instant model tip: <br />
-                    <code>ollama run llama3.2:1b</code>
-                  </div>
-                  <div className="dropdown-divider" />
-                  <button
-                    className="dropdown-opt-btn"
-                    onClick={() => {
-                      setQuickChatHistory([]);
-                      setSelectedChipId(null);
-                      setShowMenuDropdown(false);
-                    }}
-                  >
-                    Clear Chat History
-                  </button>
-                  <button
-                    className="dropdown-opt-btn"
-                    onClick={() => {
-                      setShowMenuDropdown(false);
-                      window.mochiApi?.toggleAssistant();
-                    }}
-                  >
-                    Open Full Assistant
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Conversation Stream */}
-          <div className="modern-chat-stream" ref={chatFeedRef}>
-            {/* Initial Welcome AI Message with Suggested Action Chips */}
-            <div className="modern-msg-group ai">
-              <div className="modern-ai-bubble">
-                Hi, I'm your desktop AI companion. I'm running locally on your device with Ollama. Ask me anything, or tap an action below:
-              </div>
-
-              {/* Suggestion Chips Stack (Exact styling from reference photo) */}
-              <div className="modern-suggestion-chips-grid">
-                {DEFAULT_SUGGESTIONS.map((chip) => {
-                  const isSelected = selectedChipId === chip.id;
-                  return (
-                    <button
-                      key={chip.id}
-                      className={`modern-suggestion-chip ${isSelected ? 'selected' : ''}`}
-                      onClick={() => handleSendPrompt(chip.text, chip.id)}
-                      disabled={isChatThinking}
-                    >
-                      <span className="chip-icon">{chip.icon}</span>
-                      <span className="chip-text">{chip.text}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <span className="modern-bubble-timestamp">Just now</span>
-            </div>
-
-            {/* Conversation Messages */}
-            {quickChatHistory.map((msg) => {
-              if (msg.sender === 'mochi' && !msg.text) return null;
-              const isCurrentlyStreaming = streamingMsgId === msg.id;
-              return (
-                <div key={msg.id} className={`modern-msg-group ${msg.sender}`}>
-                  {msg.sender === 'user' ? (
-                    <>
-                      <div className="modern-user-bubble">
-                        {msg.text}
-                      </div>
-                      <span className="modern-bubble-timestamp right">{msg.time}</span>
-                    </>
-                  ) : (
-                    <>
-                      <div className="modern-ai-bubble">
-                        {msg.text}
-                        {isCurrentlyStreaming && <span className="modern-streaming-cursor">▍</span>}
-                      </div>
-                    <div className="modern-ai-footer-row">
-                      <div className="modern-feedback-actions">
-                        <button
-                          className={`modern-feedback-btn ${msg.feedback === 'like' ? 'active' : ''}`}
-                          onClick={() => handleFeedback(msg.id, 'like')}
-                          title="Helpful"
-                        >
-                          <ThumbsUp size={11} />
-                        </button>
-                        <button
-                          className={`modern-feedback-btn ${msg.feedback === 'dislike' ? 'active' : ''}`}
-                          onClick={() => handleFeedback(msg.id, 'dislike')}
-                          title="Not helpful"
-                        >
-                          <ThumbsDown size={11} />
-                        </button>
-                        <button
-                          className="modern-feedback-btn"
-                          onClick={() => handleCopyMessage(msg.id, msg.text)}
-                          title="Copy response"
-                        >
-                          {copiedMsgId === msg.id ? <Check size={11} className="text-emerald" /> : <Copy size={11} />}
-                        </button>
-                      </div>
-                      <span className="modern-bubble-timestamp">{msg.time}</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            );
-          })}
-
-            {/* Thinking / Reasoning State */}
-            {isChatThinking && (
-              <div className="modern-msg-group ai">
-                <div className="modern-ai-bubble thinking">
-                  <div className="modern-typing-wave">
-                    <span />
-                    <span />
-                    <span />
-                  </div>
-                  <span className="thinking-lbl">Thinking with {ollamaModel || 'Ollama'}...</span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Card Footer Input Form */}
-          <div className="modern-chat-footer">
-            <form
-              className="modern-input-capsule"
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSendPrompt(quickChatInput);
-              }}
-            >
-              <input
-                ref={quickChatInputRef}
-                type="text"
-                className="modern-text-input"
-                placeholder={isChatThinking ? "Thinking..." : "Write your message..."}
-                value={quickChatInput}
-                onChange={handleQuickChatInputChange}
-                disabled={isChatThinking}
-                maxLength={600}
-              />
-              <button
-                type="submit"
-                className="modern-send-icon-btn"
-                disabled={!quickChatInput.trim() || isChatThinking}
-                title="Send Message"
-              >
-                <Send size={15} />
-              </button>
-            </form>
-          </div>
-        </div>
+        <OrbChat
+          companion={companion}
+          onClose={() => setShowQuickChat(false)}
+          onExpand={openFullChat}
+        />
       )}
 
       {/* Dynamic Island Pill Mode */}
@@ -1184,12 +747,24 @@ export const OrbPet: React.FC = () => {
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                setIsDynamicIsland(false);
-                setShowQuickChat(true);
+                openChat();
               }}
-              title="Chat with Mochi (Local Ollama AI)"
+              aria-label="Chat with Mochi"
+              title="Chat with Mochi"
             >
               <MessageSquare size={12} />
+            </button>
+            <button
+              className="island-chat-icon-btn"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                openChat(true);
+              }}
+              aria-label="Talk to Mochi"
+              title="Talk to Mochi"
+            >
+              <Mic size={12} />
             </button>
             <button
               className="island-expand-icon-btn"
@@ -1218,26 +793,28 @@ export const OrbPet: React.FC = () => {
             setContextMenuPos({ x: e.clientX, y: e.clientY });
           }}
         >
-          {/* Cyber Floating Chat Trigger (Positioned outside the orb boundary - NEVER covers eyes or face) */}
+          {/* Chat and talk buttons, beside the orb so they never cover its face */}
           {!showQuickChat && (
-            <button
-              className="orb-cyber-chat-trigger"
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowQuickChat(true);
-              }}
-              title="Pull up AI Chat with Mochi (Local Ollama)"
-            >
-              <MessageSquare size={12} />
-              <span>Chat</span>
-            </button>
+            <div className="orb-quick-actions" data-visible={isHovered} onMouseDown={(e) => e.stopPropagation()}>
+              <button onClick={() => openChat()} aria-label="Chat with Mochi" title="Chat with Mochi">
+                <MessageSquare size={14} />
+              </button>
+              <button onClick={() => openChat(true)} aria-label="Talk to Mochi" title="Talk to Mochi (Option/Alt + Shift + M)">
+                <Mic size={14} />
+              </button>
+            </div>
           )}
           {/* Apple Startup Bloom Ring */}
           {isEntering && <div className="apple-start-bloom-ring" />}
 
           {/* Glowing Green Status Dot at top-right rim (matching photo!) */}
-          <div className="orb-status-indicator" data-state={currentState} title="Assistant Status" />
+          {!showQuickChat && <div className="orb-status-indicator" data-state={currentState} title="Assistant Status" />}
+          {showQuickChat && (
+            <OrbNameTag
+              phase={companion.phase}
+              idleStatus={isTimerRunning ? `${formatTime(activeTimer.remainingSeconds)} left` : 'Here to help'}
+            />
+          )}
 
           {/* Floating Capsule / Speech Bubble / Onboarding Anchor - directly hugs top of orb */}
           {!showQuickChat && (
@@ -1331,41 +908,23 @@ export const OrbPet: React.FC = () => {
             style={{
               width: petSize,
               height: petSize,
-              transform: `scale(${squashScale.x}, ${squashScale.y}) translate(${gaze.x * 6}px, ${gaze.y * 6}px)`,
-              transition: 'transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1)',
+              transform: `scale(${squashScale.x}, ${squashScale.y})`,
+              transition: 'transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), translate 0.18s ease-out',
             }}
             onMouseMove={handlePetMouseMove}
             title="Mochi Companion (Click to open, double-click for pill mode, right-click for menu, drag to move)"
           >
-            {showQuickChat ? (
-              <MatrixOrb
-                state={matrixState}
-                level={typingLevel}
-                size={petSize}
-                color="#00f7ff"
-                dots={13}
-              />
-            ) : orbMode === 'glow-lava' ? (
-              <GlowLavaOrb
-                state={currentState}
-                isSpeaking={isSpeaking}
-                isTyping={isTyping}
-                typingBurst={typingBurst}
-                gaze={gaze}
-                isTimerActive={Boolean(isTimerRunning)}
-                timerProgress={timerProgress}
-                size={petSize}
-                customMatrix={customMatrix}
-              />
-            ) : (
-              <ParticlesOrb
-                state={mapPetStateToOrbState(currentState)}
-                size={Math.round(petSize * 0.98)}
-                speed={1}
-                colorFrom="#f0abfc"
-                colorTo="#818cf8"
-              />
-            )}
+            <GlowLavaOrb
+              state={showQuickChat && companion.phase === 'listening' ? 'listening' : currentState}
+              isSpeaking={isSpeaking || companion.phase === 'speaking'}
+              isTyping={isTyping}
+              typingBurst={typingBurst}
+              gazeRef={gazeRef}
+              isTimerActive={Boolean(isTimerRunning)}
+              timerProgress={timerProgress}
+              size={petSize}
+              customMatrix={customMatrix}
+            />
           </div>
         </div>
       )}
@@ -1391,12 +950,21 @@ export const OrbPet: React.FC = () => {
             className="context-menu-item"
             onClick={() => {
               setContextMenuPos(null);
-              setShowQuickChat(true);
-              setTimeout(() => quickChatInputRef.current?.focus(), 80);
+              openChat();
             }}
           >
             <MessageSquare size={13} />
-            <span>Chat with Mochi (Local AI)</span>
+            <span>Chat with Mochi</span>
+          </button>
+          <button
+            className="context-menu-item"
+            onClick={() => {
+              setContextMenuPos(null);
+              companion.toggleMute();
+            }}
+          >
+            {companion.voice.muted ? <Volume2 size={13} /> : <VolumeX size={13} />}
+            <span>{companion.voice.muted ? "Unmute Mochi's Voice" : "Mute Mochi's Voice"}</span>
           </button>
           <button
             className="context-menu-item"

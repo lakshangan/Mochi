@@ -1,17 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import mochiLogo from '../assets/mochi-logo.png';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
+import { useCompanion } from '../hooks/useCompanion';
+import { tabForAction } from '../services/action-runner';
 import { useMochiStore, calculateLevelInfo } from '../hooks/useMochiStore';
-import { TimerPanel } from './TimerPanel';
-import { ReminderPanel } from './ReminderPanel';
-import { TaskPanel } from './TaskPanel';
-import { NotesPanel } from './NotesPanel';
-import { AiChatPanel } from './AiChatPanel';
-import { SettingsPanel } from './SettingsPanel';
-import { GitCompanionPanel } from './GitCompanionPanel';
-import { DeskStretchesModal } from './DeskStretchesModal';
+import { ChatView } from './ChatView';
+import { OPEN_CHAT_KEY } from '../services/chat-store';
 import { AssistantTitlebar } from './AssistantTitlebar';
-import { OnboardingModal } from './OnboardingModal';
-import { MindfulBreathingModal } from './MindfulBreathingModal';
 import { SoundscapePlayer } from './SoundscapePlayer';
 import { SystemPerformanceMetrics } from '../../shared/types';
 import {
@@ -34,12 +27,22 @@ import {
   Compass,
 } from 'lucide-react';
 
+// Loaded when first opened
+const TimerPanel = lazy(() => import('./TimerPanel').then((m) => ({ default: m.TimerPanel })));
+const ReminderPanel = lazy(() => import('./ReminderPanel').then((m) => ({ default: m.ReminderPanel })));
+const TaskPanel = lazy(() => import('./TaskPanel').then((m) => ({ default: m.TaskPanel })));
+const NotesPanel = lazy(() => import('./NotesPanel').then((m) => ({ default: m.NotesPanel })));
+const SettingsPanel = lazy(() => import('./SettingsPanel').then((m) => ({ default: m.SettingsPanel })));
+const GitCompanionPanel = lazy(() => import('./GitCompanionPanel').then((m) => ({ default: m.GitCompanionPanel })));
+const DeskStretchesModal = lazy(() => import('./DeskStretchesModal').then((m) => ({ default: m.DeskStretchesModal })));
+const OnboardingModal = lazy(() => import('./OnboardingModal').then((m) => ({ default: m.OnboardingModal })));
+const MindfulBreathingModal = lazy(() => import('./MindfulBreathingModal').then((m) => ({ default: m.MindfulBreathingModal })));
+
 export const AssistantPanel: React.FC = () => {
   const {
     state,
+    isLoaded,
     platform,
-    messages,
-    addMessage,
     updateSettings,
     setPetState,
     resetAllData,
@@ -71,6 +74,7 @@ export const AssistantPanel: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
     'overview' | 'timer' | 'reminders' | 'tasks' | 'notes' | 'chat' | 'git' | 'settings'
   >('overview');
+  const companion = useCompanion(activeTab === 'chat');
   const [showStretchesModal, setShowStretchesModal] = useState(false);
   const [showBreathingModal, setShowBreathingModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -78,15 +82,28 @@ export const AssistantPanel: React.FC = () => {
 
   // Auto trigger onboarding if first time launch
   useEffect(() => {
-    if (state.settings && !state.settings.hasSeenWelcome) {
+    if (isLoaded && !state.settings.hasSeenWelcome) {
       setShowOnboarding(true);
     }
-  }, [state.settings?.hasSeenWelcome]);
+  }, [isLoaded, state.settings?.hasSeenWelcome]);
+
+  // The orb can hand its conversation over to the chat tab, whether or not this window is open yet
+  useEffect(() => {
+    const showChat = () => {
+      if (!localStorage.getItem(OPEN_CHAT_KEY)) return;
+      localStorage.removeItem(OPEN_CHAT_KEY);
+      setActiveTab('chat');
+    };
+    showChat();
+    window.addEventListener('storage', showChat);
+    return () => window.removeEventListener('storage', showChat);
+  }, []);
 
   // Periodic metrics polling
   useEffect(() => {
     let timer: NodeJS.Timeout;
     const fetchMetrics = async () => {
+      if (document.hidden) return;
       if (window.mochiApi?.getSystemMetrics) {
         try {
           const res = await window.mochiApi.getSystemMetrics();
@@ -123,6 +140,8 @@ export const AssistantPanel: React.FC = () => {
           setShowBreathingModal(false);
         } else if (showStretchesModal) {
           setShowStretchesModal(false);
+        } else if (companion.phase !== 'idle') {
+          companion.stop();
         } else {
           closeWindow();
         }
@@ -147,7 +166,7 @@ export const AssistantPanel: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showOnboarding, showBreathingModal, showStretchesModal]);
+  }, [showOnboarding, showBreathingModal, showStretchesModal, companion.phase, companion.stop]);
 
   const pendingTasks = state.tasks.filter((t) => !t.completed);
   const levelInfo = calculateLevelInfo(state.settings.gamification?.xp || 0);
@@ -260,6 +279,7 @@ export const AssistantPanel: React.FC = () => {
 
       {/* Tab Body */}
       <main className="assistant-main-content">
+        <Suspense fallback={null}>
         {activeTab === 'overview' && (
           <div className="panel-container overview-scroll">
             {/* Friendly Greeting Card */}
@@ -513,60 +533,11 @@ export const AssistantPanel: React.FC = () => {
         )}
 
         {activeTab === 'chat' && (
-          <AiChatPanel
-            messages={messages}
-            aiSettings={state.settings.ai}
-            onSendMessage={addMessage}
-            onExecuteAction={(action, navigate = false) => {
-              if (action.type === 'start_timer') {
-                startTimer(action.payload.seconds, action.payload.label);
-                if (navigate) setActiveTab('timer');
-              } else if (action.type === 'start_pomodoro') {
-                startPomodoro(action.payload.phase);
-                if (navigate) setActiveTab('timer');
-              } else if (action.type === 'pause_timer') {
-                pauseTimer();
-                if (navigate) setActiveTab('timer');
-              } else if (action.type === 'resume_timer') {
-                resumeTimer();
-                if (navigate) setActiveTab('timer');
-              } else if (action.type === 'reset_timer') {
-                resetTimer();
-                if (navigate) setActiveTab('timer');
-              } else if (action.type === 'set_water_reminder') {
-                updateSettings({
-                  waterReminders: {
-                    ...state.settings.waterReminders,
-                    intervalMinutes: action.payload.intervalMinutes,
-                    enabled: true,
-                  },
-                });
-                if (navigate) setActiveTab('reminders');
-              } else if (action.type === 'set_break_reminder') {
-                updateSettings({
-                  breakReminders: {
-                    ...state.settings.breakReminders,
-                    intervalMinutes: action.payload.intervalMinutes,
-                    enabled: true,
-                  },
-                });
-                if (navigate) setActiveTab('reminders');
-              } else if (action.type === 'create_task') {
-                addTask(action.payload.title, action.payload.priority);
-                if (navigate) setActiveTab('tasks');
-              } else if (action.type === 'clear_completed_tasks') {
-                clearCompletedTasks();
-                if (navigate) setActiveTab('tasks');
-              } else if (action.type === 'add_note') {
-                addNote(action.payload.title, action.payload.content);
-                if (navigate) setActiveTab('notes');
-              } else if (action.type === 'pet_mood') {
-                setPetState(action.payload.state);
-              } else if (action.type === 'view_tab') {
-                if (action.payload?.tab) {
-                  setActiveTab(action.payload.tab);
-                }
-              }
+          <ChatView
+            companion={companion}
+            onOpenResult={(action) => {
+              const tab = tabForAction(action);
+              if (tab) setActiveTab(tab as typeof activeTab);
             }}
           />
         )}
@@ -588,21 +559,29 @@ export const AssistantPanel: React.FC = () => {
             onResetAll={resetAllData}
           />
         )}
+        </Suspense>
       </main>
 
+      <Suspense fallback={null}>
+
+      {showStretchesModal && (
       <DeskStretchesModal
         isOpen={showStretchesModal}
         onClose={() => setShowStretchesModal(false)}
         onRewardXp={addXp}
       />
+      )}
 
+      {showBreathingModal && (
       <MindfulBreathingModal
         isOpen={showBreathingModal}
         onClose={() => setShowBreathingModal(false)}
         onRewardXp={addXp}
         onSetPetState={setPetState}
       />
+      )}
 
+      {showOnboarding && (
       <OnboardingModal
         isOpen={showOnboarding}
         platform={platform}
@@ -611,6 +590,9 @@ export const AssistantPanel: React.FC = () => {
         onClose={() => setShowOnboarding(false)}
         onRewardXp={addXp}
       />
+      )}
+
+      </Suspense>
 
       {/* Full-Screen Alert Modal for Drink Water & Mindful Care */}
       {state.activeReminder && state.activeReminder.fullScreenAlert && (

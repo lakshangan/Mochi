@@ -7,7 +7,6 @@ import {
   NoteItem,
   ActiveTimerState,
   ReminderNotificationEvent,
-  ChatMessage,
   PomodoroPhase,
   PetGamificationState,
   GitCompanionEvent,
@@ -108,15 +107,7 @@ export function useMochiStore() {
     }
     return 'darwin';
   });
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'init-1',
-      sender: 'mochi',
-      text: 'Hi there! I am Mochi, your desktop companion orb. Click any shortcut below or give me a command like "Start a 25-minute timer" or "Remind me to drink water". ✨',
-      timestamp: Date.now(),
-    },
-  ]);
-  const isLoaded = useRef(false);
+  const [isLoaded, setIsLoaded] = useState(false);
 
   // Initialize from electron main process
   useEffect(() => {
@@ -133,7 +124,7 @@ export function useMochiStore() {
           ...prev,
           ...initial,
         }));
-        isLoaded.current = true;
+        setIsLoaded(true);
       });
 
       const unsubTimerTick = window.mochiApi.onTimerTick((timer) => {
@@ -530,15 +521,6 @@ export function useMochiStore() {
     [state.notes]
   );
 
-  const addMessage = useCallback((msg: Omit<ChatMessage, 'id' | 'timestamp'>) => {
-    const fullMsg: ChatMessage = {
-      ...msg,
-      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timestamp: Date.now(),
-    };
-    setMessages((prev) => [...prev, fullMsg]);
-  }, []);
-
   const resetAllData = useCallback(async () => {
     if (window.mochiApi?.resetAllData) {
       const fresh = await window.mochiApi.resetAllData();
@@ -551,9 +533,8 @@ export function useMochiStore() {
 
   return {
     state,
+    isLoaded,
     platform,
-    messages,
-    addMessage,
     updateSettings,
     setPetState,
     resetAllData,

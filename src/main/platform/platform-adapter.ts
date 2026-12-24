@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, session, shell, systemPreferences } from 'electron';
 import { SecurityValidator } from '../security/security-validator';
 
 export class PlatformAdapter {
@@ -122,6 +122,23 @@ export class PlatformAdapter {
       event.preventDefault();
       console.warn(`[Security] Blocked unauthorized redirect to: ${redirectUrl}`);
     });
+  }
+
+  /** Applies the renderer permission policy to every window. Electron grants everything by default. */
+  public static restrictPermissions(): void {
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+      callback(SecurityValidator.isPermissionAllowed(permission, (details as any).mediaTypes));
+    });
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, _origin, details) => {
+      return SecurityValidator.isPermissionAllowed(permission, details.mediaType ? [details.mediaType] : []);
+    });
+  }
+
+  /** Asks the OS for microphone access. macOS shows its prompt the first time only. */
+  public static async requestMicrophone(): Promise<boolean> {
+    if (!this.isMac()) return true;
+    if (systemPreferences.getMediaAccessStatus('microphone') === 'granted') return true;
+    return systemPreferences.askForMediaAccess('microphone');
   }
 
   public static setLaunchAtLogin(openAtLogin: boolean): void {

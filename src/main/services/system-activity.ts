@@ -1188,6 +1188,8 @@ export class SystemActivityMonitor {
   private cachedBrowserUrl = '';
   private cachedBrowserTitle = '';
   private lastAppCheckTime = 0;
+  private lastAudioCheckTime = 0;
+  private cachedAudioPlaying = false;
   private onActivityChange: (event: SystemActivityEvent) => void;
 
   constructor(onActivityChange: (event: SystemActivityEvent) => void) {
@@ -1244,17 +1246,20 @@ export class SystemActivityMonitor {
       // 1. Cross-platform user idle time detection
       let idleSeconds = 0;
       if (process.platform === 'darwin') {
-        try {
-          const { stdout } = await execAsync(
-            `ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print $NF; exit}'`
-          );
-          const idleNanos = parseInt(stdout.trim(), 10);
-          if (!isNaN(idleNanos)) {
-            idleSeconds = idleNanos / 1_000_000_000;
-          }
-        } catch {
-          if (electronPowerMonitor) {
-            idleSeconds = electronPowerMonitor.getSystemIdleTime();
+        // The built-in counter is free but only has whole seconds. Spawn ioreg for the
+        // sub-second value only when there was input just now and it can matter.
+        idleSeconds = electronPowerMonitor?.getSystemIdleTime() ?? 0;
+        if (idleSeconds < 2) {
+          try {
+            const { stdout } = await execAsync(
+              `ioreg -r -d 1 -k HIDIdleTime | awk '/HIDIdleTime/ {print $NF; exit}'`
+            );
+            const idleNanos = parseInt(stdout.trim(), 10);
+            if (!isNaN(idleNanos)) {
+              idleSeconds = idleNanos / 1_000_000_000;
+            }
+          } catch {
+            // keep the whole-second value
           }
         }
       } else if (process.platform === 'linux') {
@@ -1403,8 +1408,16 @@ export class SystemActivityMonitor {
       // 3. Audio stream detection (Content-Blind Security Feature)
       // Privacy Guarantee: NEVER captures audio data, microphone, song titles, or waveform.
       // Strictly inspects active media playback assertions, ignoring standby device sleep & Mochi Electron sounds!
-      let isAudioPlaying = false;
-      if (process.platform === 'darwin') {
+      // Checked every 4 s: each check starts a process, and music does not change that often.
+      let isAudioPlaying = this.cachedAudioPlaying;
+      const audioCheckDue = now - this.lastAudioCheckTime > 4000;
+      if (audioCheckDue) {
+        this.lastAudioCheckTime = now;
+        isAudioPlaying = false;
+      }
+      if (!audioCheckDue) {
+        // use the cached value
+      } else if (process.platform === 'darwin') {
         try {
           const { stdout } = await execAsync(
             `pmset -g assertions | grep -E '(named: "Playing audio"|named: "com.apple.Music"|named: "Spotify")' | grep -v "Electron"`
@@ -1435,6 +1448,8 @@ export class SystemActivityMonitor {
           // ignore
         }
       }
+
+      this.cachedAudioPlaying = isAudioPlaying;
 
       const classification = classifyApplication(rawApp, browserTitle, browserUrl);
       const isDevApp = classification.category === 'development';

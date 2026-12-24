@@ -4,11 +4,14 @@
   "description": "Mochi Desktop Companion - Animated AI Orb & Personal Productivity Assistant",
   "main": "dist/main/main.js",
   "scripts": {
+    "setup:voice": "node scripts/setup-voice.js",
+    "predev": "npm run setup:voice",
     "dev": "concurrently -k \"npm run dev:renderer\" \"npm run dev:main\" \"npm run dev:electron\"",
     "dev:renderer": "vite",
     "dev:main": "cross-env NODE_ENV=development vite build --config vite.main.config.ts --watch",
     "dev:electron": "wait-on http://localhost:5173 dist/main/main.js && cross-env ELECTRON_RUN_AS_NODE= electron dist/main/main.js",
     "build": "npm run build:renderer && npm run build:main",
+    "prebuild:renderer": "npm run setup:voice",
     "build:renderer": "vite build",
     "build:main": "vite build --config vite.main.config.ts && node scripts/copy-assets.js",
     "test": "vitest run",
@@ -41,20 +44,31 @@
       "repo": "mochi"
     },
     "mac": {
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "category": "public.app-category.productivity",
       "darkModeSupport": true,
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "identity": null,
-      "icon": "build/icon.icns"
+      "icon": "build/icon.icns",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Mochi listens only while you talk to it. Speech is recognized on this Mac."
+      },
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
     },
     "dmg": {
       "title": "${productName}",
       "icon": "build/icon.icns"
     },
     "win": {
-      "target": ["nsis", "portable"],
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "icon": "build/icon.png"
     },
     "nsis": {
@@ -64,7 +78,10 @@
       "createStartMenuShortcut": true
     },
     "linux": {
-      "target": ["AppImage", "tar.gz"],
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
       "icon": "build/icon.png",
       "category": "Utility",
       "synopsis": "Ambient desktop companion and personal productivity assistant"
@@ -80,24 +97,21 @@
   ],
   "author": "Mochi Companion Team <team@mochicompanion.com>",
   "license": "MIT",
-  "dependencies": {
-    "canvas-confetti": "^1.9.4",
-    "lucide-react": "^1.16.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "three": "^0.174.0"
-  },
   "devDependencies": {
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^22.13.10",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
-    "@types/three": "^0.174.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "canvas-confetti": "^1.9.4",
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
     "electron": "^35.0.0",
     "electron-builder": "^25.1.8",
+    "lucide-react": "^1.16.0",
+    "onnxruntime-web": "^1.31.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "typescript": "^5.8.2",
     "vite": "^6.2.1",
     "vitest": "^3.0.8",

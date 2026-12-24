@@ -190,6 +190,15 @@ export class SecurityValidator {
   }
 
   /**
+   * Renderer permission policy: microphone audio for the voice assistant and copying text.
+   * Everything else (camera, screen capture, location, ...) is refused.
+   */
+  public static isPermissionAllowed(permission: string, mediaTypes: string[] = []): boolean {
+    if (permission === 'clipboard-sanitized-write') return true;
+    return permission === 'media' && mediaTypes.length > 0 && mediaTypes.every((t) => t === 'audio');
+  }
+
+  /**
    * Validates Content Security Policy directives to ensure compliance with Electron security guidelines.
    */
   public static validateCspDirectives(cspString: string): { valid: boolean; errors: string[] } {
