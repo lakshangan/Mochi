@@ -1,0 +1,385 @@
+/* Full chat in the assistant window. Colours follow the active theme. */
+.cv {
+  --cv-accent: var(--cyan-glow);
+  --cv-bg: color-mix(in oklab, var(--cv-accent) 5%, #15161b);
+  --cv-raised: color-mix(in oklab, var(--cv-accent) 7%, #23252d);
+  --cv-line: rgba(255, 255, 255, 0.09);
+  --cv-text: #f3f4f7;
+  --cv-soft: #a9adba;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  color: var(--cv-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.cv button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.cv button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.cv button:focus-visible {
+  outline: 2px solid var(--cv-accent);
+  outline-offset: 2px;
+}
+
+/* Header */
+.cv-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 14px 12px 10px 20px;
+}
+.cv-status {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.cv-status strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+.cv-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--cv-soft);
+}
+.cv-phase .cv-wave {
+  width: 26px;
+  height: 14px;
+}
+.cv-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--emerald-accent);
+}
+.cv[data-phase='listening'] .cv-dot {
+  background: var(--rose-accent);
+}
+.cv[data-phase='thinking'] .cv-dot,
+.cv[data-phase='transcribing'] .cv-dot {
+  background: var(--amber-accent);
+}
+
+.cv .cv-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--cv-soft);
+  transition: background 0.15s, color 0.15s;
+}
+.cv .cv-icon:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--cv-text);
+}
+.cv .cv-icon[aria-pressed='true'] {
+  background: color-mix(in oklab, var(--cv-accent) 24%, transparent);
+  color: var(--cv-text);
+}
+.cv .cv-icon[data-muted='true'] {
+  background: color-mix(in oklab, var(--rose-accent) 24%, transparent);
+  color: #ffb4ae;
+}
+.cv .cv-icon.sm {
+  width: 26px;
+  height: 26px;
+}
+
+.cv-menu {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: 14px;
+  z-index: 10;
+  width: 250px;
+  padding: 6px;
+  background: var(--cv-raised);
+  border: 1px solid var(--cv-line);
+  border-radius: 14px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+.cv-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+}
+.cv-menu button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+.cv-menu p {
+  margin-top: 6px;
+  padding: 10px 10px 6px;
+  border-top: 1px solid var(--cv-line);
+  font-size: 12px;
+  color: var(--cv-soft);
+}
+.cv-menu b {
+  color: var(--cv-text);
+  font-weight: 600;
+}
+.cv-menu code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--cv-text);
+  user-select: text;
+}
+
+/* Conversation */
+.cv-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 20px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+.cv-feed > :first-child {
+  margin-top: auto; /* short conversations sit next to the composer */
+}
+
+.cv-empty h2 {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.cv-empty > p {
+  margin-top: 6px;
+  color: var(--cv-soft);
+}
+.cv-suggest {
+  margin: 16px -10px 0;
+}
+.cv-suggest button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+}
+.cv-suggest button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.cv-suggest svg {
+  color: var(--cv-soft);
+}
+
+.cv-msg {
+  max-width: 88%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  animation: cv-rise 0.22s ease-out;
+}
+.cv-msg * {
+  user-select: inherit;
+}
+@keyframes cv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.cv-user {
+  align-self: flex-end;
+  padding: 9px 14px;
+  border-radius: 18px 18px 5px 18px;
+  background: color-mix(in oklab, var(--cv-accent) 34%, #20222a);
+}
+.cv-mochi {
+  align-self: flex-start;
+}
+.cv-msg-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  margin-top: 5px;
+}
+/* Older replies show their buttons on hover, inside the gap below, so they take no space */
+.cv-msg:not(:last-child) .cv-msg-foot:not(:has(.cv-action, .cv-receipt)) {
+  margin-bottom: -26px;
+}
+.cv .cv-action,
+.cv .cv-receipt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border: 1px solid color-mix(in oklab, var(--cv-accent) 55%, transparent);
+  border-radius: 99px;
+  background: transparent;
+  font-size: 12.5px;
+  user-select: none;
+}
+.cv .cv-action:hover {
+  background: color-mix(in oklab, var(--cv-accent) 20%, transparent);
+}
+.cv .cv-receipt {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--emerald-accent) 15%, transparent);
+  color: color-mix(in oklab, var(--emerald-accent) 55%, white);
+}
+.cv-tools {
+  display: inline-flex;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.cv-msg:hover .cv-tools,
+.cv-msg:last-child .cv-tools,
+.cv-tools:focus-within {
+  opacity: 1;
+}
+
+.cv-thinking {
+  display: flex;
+  gap: 5px;
+  padding: 8px 0;
+}
+.cv-thinking i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cv-soft);
+  animation: cv-bob 1.1s infinite ease-in-out;
+}
+.cv-thinking i:nth-child(2) {
+  animation-delay: 0.14s;
+}
+.cv-thinking i:nth-child(3) {
+  animation-delay: 0.28s;
+}
+@keyframes cv-bob {
+  0%,
+  70%,
+  100% {
+    transform: none;
+    opacity: 0.4;
+  }
+  35% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+/* Composer */
+.cv-foot {
+  padding: 0 12px 12px;
+}
+.cv-error {
+  margin: 0 8px 8px;
+  font-size: 12.5px;
+  color: #ffb4ae;
+}
+.cv-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px;
+  border: 1px solid var(--cv-line);
+  border-radius: 26px;
+  background: var(--cv-raised);
+  transition: border-color 0.15s;
+}
+.cv-composer:focus-within {
+  border-color: color-mix(in oklab, var(--cv-accent) 65%, transparent);
+}
+.cv-composer textarea {
+  flex: 1;
+  field-sizing: content;
+  max-height: 116px;
+  padding: 8px 4px 8px 14px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--cv-text);
+  font: inherit;
+  user-select: text;
+}
+.cv-composer textarea::placeholder {
+  color: var(--cv-soft);
+}
+.cv .cv-main {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cv-accent);
+  color: #07080b;
+  transition: filter 0.15s, transform 0.1s;
+}
+.cv .cv-main:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.cv .cv-main:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.cv-capture {
+  align-items: center;
+  border-color: color-mix(in oklab, var(--cv-accent) 65%, transparent);
+}
+.cv-capture-text {
+  flex: 1;
+  color: var(--cv-soft);
+}
+
+.cv-wave {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+}
+.cv-wave i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--cv-accent);
+  transform: scaleY(0.1);
+}
+.cv-phase .cv-wave i {
+  width: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-msg,
+  .cv-thinking i {
+    animation: none;
+  }
+}

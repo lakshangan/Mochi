@@ -1,5 +1,7 @@
 import { AiSettings, ChatMessage, ChatSuggestedAction } from '../../shared/types';
-import { parseLocalCommand } from '../../shared/command-parser';
+import { resolveCommand } from '../../shared/command-parser';
+import { isQuestion } from '../../shared/speech-text';
+import { answerFromFacts, describeDuration, CompanionContext } from '../../shared/companion-facts';
 
 export interface AiResponse {
   text: string;
@@ -7,22 +9,67 @@ export interface AiResponse {
   isExternalAi?: boolean;
 }
 
+export interface GenerateOptions {
+  /** Live app state, so Mochi can answer questions about timers, tasks and reminders. */
+  context?: CompanionContext;
+  /** A local Ollama server was found; use it even if no provider was picked in settings. */
+  localModelAvailable?: boolean;
+  /** Receives reply text as it is generated. */
+  onToken?: (chunk: string) => void;
+}
+
+let requestCounter = 0;
+
+/** Streams a reply from the local model. Resolves to null if it could not answer. */
+function streamLocalReply(
+  prompt: string,
+  history: ChatMessage[],
+  onToken: (chunk: string) => void
+): Promise<string | null> {
+  const api = window.mochiApi!;
+  const id = `chat-${Date.now()}-${requestCounter++}`;
+  return new Promise((resolve) => {
+    const finish = (text: string | null) => {
+      offChunk?.();
+      offEnd?.();
+      resolve(text);
+    };
+    const offChunk = api.onAiStreamChunk?.((p) => {
+      if (p.id === id) onToken(p.chunk);
+    });
+    const offEnd = api.onAiStreamEnd?.((p) => {
+      if (p.id === id) finish(p.fullText.trim() || null);
+    });
+    api.queryAiStream!(id, prompt, history).then(
+      (r) => {
+        if (!r.started) finish(null);
+      },
+      () => finish(null)
+    );
+  });
+}
+
 export class AiCompanionService {
   public static async generateResponse(
     userText: string,
     history: ChatMessage[],
-    settings: AiSettings
+    settings: AiSettings,
+    options: GenerateOptions = {}
   ): Promise<AiResponse> {
-    // 1. First check deterministic local commands
-    const parsed = parseLocalCommand(userText);
-    if (parsed.action !== 'unknown' && parsed.action !== 'help') {
+    // 1. Exact answers and deterministic local commands never need a model
+    const fact = answerFromFacts(userText, options.context);
+    if (fact) return { text: fact };
+
+    const parsed = resolveCommand(userText);
+    if (parsed.action === 'help') return { text: parsed.feedback };
+    if (parsed.action !== 'unknown') {
       let suggestedAction: ChatSuggestedAction | undefined;
 
       switch (parsed.action) {
         case 'timer_start':
           suggestedAction = {
             type: 'start_timer',
-            label: `Timer: ${Math.round(parsed.payload.seconds / 60)}m`,
+            label: `${parsed.payload.label}: ${describeDuration(parsed.payload.seconds)}`,
             payload: parsed.payload,
             autoExecuted: true,
           };
@@ -108,6 +155,10 @@ export class AiCompanionService {
           };
           break;
         case 'pet_state':
+          if (parsed.payload.state === 'hydrated') {
+            suggestedAction = { type: 'log_water', label: 'Water logged', autoExecuted: true };
+            break;
+          }
           suggestedAction = {
             type: 'pet_mood',
             label: `Mood: ${parsed.payload.state}`,
@@ -117,13 +168,24 @@ export class AiCompanionService {
           break;
       }
 
+      const taskSummary = parsed.action === 'task_list' && answerFromFacts('what are my tasks', options.context);
       return {
-        text: parsed.feedback,
+        text: taskSummary || parsed.feedback,
         suggestedAction,
       };
     }
 
-    // 2. Query Local Ollama or Cloud AI Provider via Main Process Proxy
+    // 2. Local model, streamed so text and speech start right away
+    const usesLocalModel =
+      settings.provider === 'ollama' ||
+      settings.provider === 'custom' ||
+      (settings.provider === 'offline-local' && options.localModelAvailable);
+    if (usesLocalModel && options.onToken && window.mochiApi?.queryAiStream) {
+      const text = await streamLocalReply(userText, history, options.onToken);
+      if (text) return { text, isExternalAi: true };
+    }
+
+    // 3. Query Local Ollama or Cloud AI Provider via Main Process Proxy
     if (settings.provider === 'ollama' || settings.provider === 'openai' || !settings.provider) {
       try {
         if (window.mochiApi?.queryAi) {
@@ -150,7 +212,7 @@ export class AiCompanionService {
       }
     }
 
-    // 3. Intelligent Local Offline Companion Engine
+    // 4. Intelligent Local Offline Companion Engine
     return this.generateOfflineResponse(userText, history);
   }
 
@@ -329,6 +391,13 @@ export class AiCompanionService {
           label: 'Start 25m Pomodoro',
           payload: { phase: 'focus' },
         },
+      };
+    }
+
+    // Be honest about open questions instead of answering with a loosely related line
+    if (isQuestion(clean) && !/\b(joke|funny|laugh|love|cute|thank|thanks|meaning of life|philosophy)\b/i.test(lower)) {
+      return {
+        text: "I can't answer that one with my built-in replies. If you install the free Ollama app, I can chat about anything, still privately on this computer. Right now I can help with timers, reminders, tasks, notes, sums and the time.",
       };
     }
 

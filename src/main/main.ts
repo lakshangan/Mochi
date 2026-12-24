@@ -1,6 +1,6 @@
 delete process.env.ELECTRON_RUN_AS_NODE;
 
-import { app, ipcMain, screen, Tray, Menu } from 'electron';
+import { app, globalShortcut, ipcMain, screen } from 'electron';
 import path from 'path';
 import { PersistenceService } from './services/persistence-service';
 import { NotificationService } from './services/notification-service';
@@ -22,6 +22,13 @@ const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
   app.quit();
 }
+
+// Linux only exposes system voices to Chromium when asked to
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-speech-dispatcher');
+}
+
+const TALK_SHORTCUT = 'Alt+Shift+M';
 
 const isDev = !app.isPackaged && process.env.NODE_ENV !== 'production';
 const DEV_URL = 'http://localhost:5173';
@@ -94,7 +101,7 @@ function registerIpcHandlers(): void {
     const safeX = SecurityValidator.validateCoordinate(deltaX, 0, -500, 500);
     const safeY = SecurityValidator.validateCoordinate(deltaY, 0, -500, 500);
     petWindow.moveBy(safeX, safeY);
-    persistenceService.updatePosition(petWindow.getPosition(), false); // debounced write!
+    persistenceService.updatePosition(petWindow.getRestingPosition(), false); // debounced write!
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW_GET_POSITION, () => {
@@ -658,6 +665,9 @@ function registerIpcHandlers(): void {
     }
   });
 
+  // Voice
+  ipcMain.handle(IPC_CHANNELS.VOICE_REQUEST_MIC, () => PlatformAdapter.requestMicrophone());
+
   // System
   ipcMain.handle(IPC_CHANNELS.SYSTEM_SHOW_NOTIFICATION, (_event, title: string, body: string) => {
     notificationService.showNotification(title, body);
@@ -774,6 +784,7 @@ app.whenReady().then(() => {
   assistantWindow = new AssistantWindow();
   alertWindow = new AlertWindow();
 
+  PlatformAdapter.restrictPermissions();
   registerIpcHandlers();
   petWindow.create(PRELOAD_PATH, isDev, DEV_URL);
 
@@ -827,6 +838,16 @@ app.whenReady().then(() => {
 
   setupAutoWander();
   setupGlobalGazeTracking();
+
+  // Talk to Mochi from any app
+  const registered = globalShortcut.register(TALK_SHORTCUT, () => {
+    const win = petWindow.getWindow();
+    if (!win || win.isDestroyed()) return;
+    petWindow.show();
+    win.focus();
+    win.webContents.send(IPC_CHANNELS.VOICE_TALK);
+  });
+  if (!registered) console.warn(`[Main] ${TALK_SHORTCUT} is taken by another app; talk shortcut disabled.`);
 });
 
 let gazeInterval: NodeJS.Timeout | null = null;
@@ -844,13 +865,9 @@ function setupGlobalGazeTracking(): void {
 
     try {
       const cursor = screen.getCursorScreenPoint();
-      const petPos = petWindow.getPosition();
-      const petSize = persistenceService?.getState()?.settings?.petSize || 115;
-      const petCenterX = petPos.x + petSize / 2;
-      const petCenterY = petPos.y + petSize / 2;
-
-      const dx = cursor.x - petCenterX;
-      const dy = cursor.y - petCenterY;
+      const center = petWindow.getOrbCenter();
+      const dx = cursor.x - center.x;
+      const dy = cursor.y - center.y;
 
       // Soft clamp to [-1, 1] with comfortable 400x320 px zone
       const normX = Math.max(-1, Math.min(1, dx / 400));
@@ -865,6 +882,10 @@ function setupGlobalGazeTracking(): void {
     }
   }, 60);
 }
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+});
 
 app.on('before-quit', () => {
   gitCompanionService?.stop();

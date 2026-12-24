@@ -5,6 +5,8 @@ export type MatrixOrbState = 'idle' | 'listening' | 'thinking';
 export type MatrixOrbProps = React.ComponentProps<'div'> & {
   state?: MatrixOrbState;
   level?: number;
+  /** Read every frame; use instead of `level` for live audio without re-rendering. */
+  getLevel?: () => number;
   size?: number;
   color?: string;
   dots?: number;
@@ -95,6 +97,7 @@ function cn(...classes: (string | undefined | null | false)[]) {
 export const MatrixOrb: React.FC<MatrixOrbProps> = ({
   state = 'idle',
   level,
+  getLevel,
   size = 240,
   color = '#00f7ff',
   dots = 11,
@@ -106,6 +109,8 @@ export const MatrixOrb: React.FC<MatrixOrbProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef(state);
   const levelRef = useRef(level);
+  const getLevelRef = useRef(getLevel);
+  getLevelRef.current = getLevel;
   const redrawRef = useRef<(() => void) | null>(null);
   const dpr = useDevicePixelRatio();
 
@@ -136,7 +141,7 @@ export const MatrixOrb: React.FC<MatrixOrbProps> = ({
 
     // a non-finite level would stick in the smoother forever
     const levelAt = (t: number) => {
-      const v = levelRef.current;
+      const v = getLevelRef.current?.() ?? levelRef.current;
       return v === undefined || !Number.isFinite(v)
         ? envelope(t)
         : Math.min(1, Math.max(0, v));

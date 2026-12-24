@@ -19,7 +19,45 @@ function getAudioContext(): AudioContext | null {
   return audioCtx;
 }
 
+/** One short sine blip gliding between two pitches; the building block for UI feedback. */
+function blip(from: number, to: number, seconds: number, peak: number, delay = 0): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const start = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(from, start);
+  osc.frequency.exponentialRampToValueAtTime(to, start + seconds);
+  gain.gain.setValueAtTime(Math.max(0.001, peak), start);
+  gain.gain.exponentialRampToValueAtTime(0.001, start + seconds);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + seconds + 0.02);
+}
+
 export const SoundEffects = {
+  tap(volume = 0.2) {
+    blip(720, 620, 0.05, volume * 0.12);
+  },
+
+  pop(volume = 0.3) {
+    blip(320, 780, 0.09, volume * 0.16);
+  },
+
+  /** Rising pair: the microphone is open. */
+  micOn(volume = 0.3) {
+    blip(520, 540, 0.08, volume * 0.14);
+    blip(780, 800, 0.1, volume * 0.14, 0.08);
+  },
+
+  /** Falling pair: the microphone is closed. */
+  micOff(volume = 0.3) {
+    blip(700, 680, 0.07, volume * 0.1);
+    blip(480, 460, 0.09, volume * 0.1, 0.07);
+  },
+
   chirp(volume = 0.3) {
     const ctx = getAudioContext();
     if (!ctx) return;

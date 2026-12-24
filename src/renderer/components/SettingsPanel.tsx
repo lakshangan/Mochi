@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import mochiLogo from '../assets/mochi-logo.png';
 import { AppSettings } from '../../shared/types';
+import { VoiceSettingsGroup } from './VoiceSettingsGroup';
 import {
   Settings,
   Sliders,
@@ -151,6 +152,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           />
         </div>
       </div>
+
+      <VoiceSettingsGroup voice={settings.voice} onChange={(voice) => onUpdateSettings({ voice })} />
 
       {/* Visual & Pet Section */}
       <div className="settings-group">

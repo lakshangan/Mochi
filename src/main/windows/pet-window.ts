@@ -8,6 +8,7 @@ export class PetWindow {
   private currentPosition: PetPosition;
   private petSize: number;
   private isChatExpanded: boolean = false;
+  private chatShift: PetPosition = { x: 0, y: 0 };
 
   constructor(initialPosition: PetPosition, settings: AppSettings) {
     this.currentPosition = initialPosition;
@@ -15,7 +16,6 @@ export class PetWindow {
   }
 
   public create(preloadPath: string, isDev: boolean, devUrl: string): BrowserWindow {
-    const displays = screen.getAllDisplays();
     const primaryDisplay = screen.getPrimaryDisplay();
     const bounds = primaryDisplay.workArea;
 
@@ -31,8 +31,7 @@ export class PetWindow {
     }
     this.currentPosition = { x, y };
 
-    const windowW = Math.max(340, this.petSize + 160);
-    const windowH = Math.max(220, this.petSize + 90);
+    const { width: windowW, height: windowH } = this.sizeFor(false);
 
     const iconPath = path.join(__dirname, '../assets/trayIcon.png');
 
@@ -108,63 +107,69 @@ export class PetWindow {
       const [x, y] = this.window.getPosition();
       const newX = Math.round(x + deltaX);
       const newY = Math.round(y + deltaY);
+      this.chatShift = { x: 0, y: 0 }; // dragged somewhere new: stay there when the chat closes
       this.window.setPosition(newX, newY);
       this.currentPosition = { x: newX, y: newY };
     }
   }
 
+  /** Screen position of the middle of the orb, which sits in the window's bottom-right corner. */
+  public getOrbCenter(): PetPosition {
+    if (!this.window || this.window.isDestroyed()) return this.currentPosition;
+    const { x, y, width, height } = this.window.getBounds();
+    return { x: x + width - 24 - this.petSize / 2, y: y + height - 14 - this.petSize / 2 };
+  }
+
+  /** Where the window sits with the chat closed; this is what gets saved between launches. */
+  public getRestingPosition(): PetPosition {
+    const pos = this.getPosition();
+    if (!this.isChatExpanded || !this.window || this.window.isDestroyed()) return pos;
+    const [width, height] = this.window.getSize();
+    const resting = this.sizeFor(false);
+    return { x: pos.x + width - resting.width, y: pos.y + height - resting.height };
+  }
+
+  private sizeFor(expanded: boolean): { width: number; height: number } {
+    // The chat is 300px wide and grows within the resting height, so only the width changes.
+    return {
+      width: expanded ? this.petSize + 356 : Math.max(340, this.petSize + 160),
+      height: Math.max(220, this.petSize + 90),
+    };
+  }
+
+  /** Resizes around the bottom-right corner so the mascot stays put on the desktop. */
+  private applySize(): void {
+    if (!this.window || this.window.isDestroyed()) return;
+    const { width, height } = this.sizeFor(this.isChatExpanded);
+    const current = this.window.getBounds();
+    let x = current.x + current.width - width;
+    let y = current.y + current.height - height;
+
+    if (this.isChatExpanded) {
+      // The chat opens up and to the left; slide it back on screen if there is no room there.
+      const area = screen.getDisplayMatching(current).workArea;
+      const shifted = { x: Math.max(area.x, x), y: Math.max(area.y, y) };
+      this.chatShift = { x: shifted.x - x, y: shifted.y - y };
+      ({ x, y } = shifted);
+    } else {
+      x -= this.chatShift.x;
+      y -= this.chatShift.y;
+      this.chatShift = { x: 0, y: 0 };
+    }
+
+    this.window.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
+    this.currentPosition = { x: Math.round(x), y: Math.round(y) };
+  }
+
   public resize(size: number): void {
     this.petSize = size;
-    if (this.window && !this.window.isDestroyed()) {
-      const targetW = this.isChatExpanded
-        ? Math.max(600, size + 430)
-        : Math.max(340, size + 160);
-      const targetH = this.isChatExpanded
-        ? Math.max(520, size + 370)
-        : Math.max(220, size + 90);
-      const [currentX, currentY] = this.window.getPosition();
-      const [currentW, currentH] = this.window.getSize();
-
-      // Anchor to bottom-right so the mascot remains stable on desktop
-      const newX = Math.round(currentX + (currentW - targetW));
-      const newY = Math.round(currentY + (currentH - targetH));
-
-      this.window.setBounds({
-        x: newX,
-        y: newY,
-        width: targetW,
-        height: targetH,
-      });
-      this.currentPosition = { x: newX, y: newY };
-    }
+    this.applySize();
   }
 
   public setChatExpanded(expanded: boolean): void {
-    if (!this.window || this.window.isDestroyed()) return;
     if (this.isChatExpanded === expanded) return;
     this.isChatExpanded = expanded;
-
-    const targetW = expanded
-      ? Math.max(600, this.petSize + 430)
-      : Math.max(340, this.petSize + 160);
-    const targetH = expanded
-      ? Math.max(520, this.petSize + 370)
-      : Math.max(220, this.petSize + 90);
-
-    const [curX, curY] = this.window.getPosition();
-    const [curW, curH] = this.window.getSize();
-
-    // Anchor to bottom-right so the pet's position on screen remains rock solid!
-    const newX = Math.round(curX + (curW - targetW));
-    const newY = Math.round(curY + (curH - targetH));
-
-    this.window.setBounds({
-      x: newX,
-      y: newY,
-      width: targetW,
-      height: targetH,
-    });
-    this.currentPosition = { x: newX, y: newY };
+    this.applySize();
   }
 
   public setAlwaysOnTop(val: boolean): void {

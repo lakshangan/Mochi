@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { app } from 'electron';
-import { AppSettings, MochiFullState, PetPosition, TaskItem, NoteItem, ActiveTimerState } from '../../shared/types';
+import { DEFAULT_VOICE_SETTINGS, AppSettings, MochiFullState, PetPosition, TaskItem, NoteItem, ActiveTimerState } from '../../shared/types';
 
 const DEFAULT_SETTINGS: AppSettings = {
   userName: '',
@@ -38,6 +38,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   ai: {
     provider: 'offline-local',
   },
+  voice: DEFAULT_VOICE_SETTINGS,
 };
 
 const DEFAULT_STATE: MochiFullState = {
@@ -174,6 +175,10 @@ export class PersistenceService {
               ...DEFAULT_SETTINGS.ai,
               ...(parsed.settings?.ai || {}),
               apiKey: recoveredApiKey,
+            },
+            voice: {
+              ...DEFAULT_VOICE_SETTINGS,
+              ...(parsed.settings?.voice || {}),
             },
           },
           tasks: Array.isArray(parsed.tasks) ? parsed.tasks : DEFAULT_STATE.tasks,
